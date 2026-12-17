@@ -1,6 +1,8 @@
+
 const $ = id => document.getElementById(id);
 
 let allRows = [], currentRows = [];
+let allTvpRows = [];
 let vehiclePage = 1;
 const VEHICLES_PER_PAGE = 10;
 
@@ -67,6 +69,10 @@ function clean(v) {
   return s || '(Blank)';
 }
 
+function routeStartsWithTVP(route) {
+  return /^tvp/i.test(String(route || '').trim());
+}
+
 function makeRows(matrix) {
   let headerAt = -1, headers = [];
 
@@ -90,18 +96,12 @@ function makeRows(matrix) {
   const ix = {};
   for (const k in aliases) ix[k] = findCol(headers, aliases[k]);
 
-  if (ix.route < 0 || ix.vehicle < 0 || ix.cars < 0) {
-    throw new Error('Required columns are missing.');
-  }
-
   const rows = [];
 
   for (const raw of matrix.slice(headerAt + 1)) {
     if (!raw || !String(raw[ix.route] ?? '').trim()) continue;
 
     const route = String(raw[ix.route]).trim();
-    if (!routeQualifies(route)) continue;
-
     const date = parseDate(ix.date >= 0 ? raw[ix.date] : null);
     const source = {};
 
@@ -134,19 +134,20 @@ function makeRows(matrix) {
   };
 
   const displayByKey = new Map();
-
   for (const row of rows) {
     const key = norm(row.location);
     if (!displayByKey.has(key)) {
       displayByKey.set(key, preferred[key] || row.location);
     }
   }
-
   for (const row of rows) {
     row.location = displayByKey.get(norm(row.location));
   }
 
-  return rows;
+  return {
+    qualifyingRows: rows.filter(r => routeQualifies(r.route)),
+    tvpRows: rows.filter(r => routeStartsWithTVP(r.route))
+  };
 }
 
 async function readFile(file) {
@@ -159,22 +160,24 @@ async function readFile(file) {
     throw new Error('Unable to read this report. Please upload an .xls, .xlsx or HTML-exported Excel file.');
   }
 
-  let best = [];
+  let best = null;
 
   for (const name of wb.SheetNames) {
-    const m = XLSX.utils.sheet_to_json(
+    const matrix = XLSX.utils.sheet_to_json(
       wb.Sheets[name],
       { header: 1, raw: true, defval: '' }
     );
 
     try {
-      const rows = makeRows(m);
-      if (rows.length > best.length) best = rows;
+      const result = makeRows(matrix);
+      if (!best || result.qualifyingRows.length > best.qualifyingRows.length) {
+        best = result;
+      }
     } catch (e) {}
   }
 
-  if (!best.length) {
-    throw new Error('No qualifying rows found. Check that the report contains Route Name, Vehicle No. and Cars columns, and routes ending in TVP, TVP Bangalore or Bangalore.');
+  if (!best || !best.qualifyingRows.length) {
+    throw new Error('No qualifying records found. Check that the report contains Route Name, Vehicle No. and Cars columns, and qualifying routes ending in TVP, TVP Bangalore or Bangalore.');
   }
 
   return best;
@@ -207,6 +210,7 @@ function group(rows, key) {
     records: rs
   })).sort((a, b) => b.trips - a.trips || b.cars - a.cars);
 }
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;',
@@ -383,43 +387,26 @@ function openConsignerVehicleDetails(consignerGroup) {
     String(a.vehicle).localeCompare(String(b.vehicle)) ||
     String(a.route).localeCompare(String(b.route))
   );
-
   const vehicleGroups = group(records, 'vehicle');
-
-  const routes = [...new Set(
-    records.map(r => r.route).filter(Boolean)
-  )].sort((a, b) => a.localeCompare(b));
+  const routes = [...new Set(records.map(r => r.route).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
 
   $('detailTitle').textContent = consignerGroup.name;
-
   $('detailSubtitle').textContent =
     `${consignerGroup.vehicles.toLocaleString()} distinct vehicles used by this consigner`;
 
   $('detailContent').innerHTML = `
     <div class="consigner-vehicle-filters">
       <label for="consignerVehicleSearch">Search vehicles</label>
-      <input
-        id="consignerVehicleSearch"
-        type="search"
-        placeholder="Search by vehicle number or route..."
-        autocomplete="off"
-      >
-
+      <input id="consignerVehicleSearch" type="search"
+        placeholder="Search by vehicle number or route..." autocomplete="off">
       <label for="consignerRouteFilter">Filter by route</label>
       <select id="consignerRouteFilter">
         <option value="">All routes</option>
-        ${routes.map(route =>
-          `<option value="${esc(route)}">${esc(route)}</option>`
-        ).join('')}
+        ${routes.map(route => `<option value="${esc(route)}">${esc(route)}</option>`).join('')}
       </select>
-
-      <button
-        type="button"
-        class="btn secondary"
-        id="clearConsignerVehicleFilters"
-      >Clear</button>
+      <button type="button" class="btn secondary" id="clearConsignerVehicleFilters">Clear</button>
     </div>
-
     <div id="consignerVehicleResults"></div>
     <p id="consignerVehicleResultCount" class="muted"></p>
   `;
@@ -429,55 +416,27 @@ function openConsignerVehicleDetails(consignerGroup) {
     const selectedRoute = $('consignerRouteFilter').value;
 
     const filtered = vehicleGroups.filter(vehicle => {
-      const vehicleRoutes = [
-        ...new Set(vehicle.records.map(r => r.route).filter(Boolean))
-      ];
-
-      const matchesSearch =
-        !query ||
+      const vehicleRoutes = [...new Set(vehicle.records.map(r => r.route).filter(Boolean))];
+      const matchesSearch = !query ||
         norm(`${vehicle.name} ${vehicleRoutes.join(' ')}`).includes(query);
-
-      const matchesRoute =
-        !selectedRoute || vehicleRoutes.includes(selectedRoute);
-
+      const matchesRoute = !selectedRoute || vehicleRoutes.includes(selectedRoute);
       return matchesSearch && matchesRoute;
     });
 
     $('consignerVehicleResults').innerHTML = table(filtered, [
-      {
-        label: 'Vehicle No.',
-        value: x => x.name
-      },
-      {
-        label: 'Trip records',
-        value: x => x.trips.toLocaleString()
-      },
-      {
-        label: 'Cars lifted',
-        value: x => x.cars.toLocaleString()
-      },
-      {
-        label: 'Routes used',
-        value: x =>
-          [...new Set(x.records.map(r => r.route).filter(Boolean))]
-            .join(' · ') || '—'
-      }
+      { label: 'Vehicle No.', value: x => x.name },
+      { label: 'Trip records', value: x => x.trips.toLocaleString() },
+      { label: 'Cars lifted', value: x => x.cars.toLocaleString() },
+      { label: 'Routes used', value: x =>
+        [...new Set(x.records.map(r => r.route).filter(Boolean))].join(' · ') || '—' }
     ]);
 
     $('consignerVehicleResultCount').textContent =
       `Showing ${filtered.length.toLocaleString()} of ${vehicleGroups.length.toLocaleString()} vehicles`;
   };
 
-  $('consignerVehicleSearch').addEventListener(
-    'input',
-    renderVehicleResults
-  );
-
-  $('consignerRouteFilter').addEventListener(
-    'change',
-    renderVehicleResults
-  );
-
+  $('consignerVehicleSearch').addEventListener('input', renderVehicleResults);
+  $('consignerRouteFilter').addEventListener('change', renderVehicleResults);
   $('clearConsignerVehicleFilters').addEventListener('click', () => {
     $('consignerVehicleSearch').value = '';
     $('consignerRouteFilter').value = '';
@@ -485,7 +444,6 @@ function openConsignerVehicleDetails(consignerGroup) {
   });
 
   renderVehicleResults();
-
   $('detailModal').hidden = false;
   document.body.classList.add('modal-open');
 }
@@ -501,7 +459,7 @@ function renderVehicleChart(consignerGroups) {
   const description = chartCard?.querySelector('p');
   if (heading) heading.textContent = 'Vehicles used by each consigner';
   if (description) description.textContent =
-    'Compare the number of distinct vehicles used by each consigner. Click a consigner to view its vehicle and trip details.';
+    'Compare the number of distinct vehicles used by each consigner. Click a consigner to view the vehicles used and filter them by route.';
 
   if (!consignerGroups.length) {
     host.innerHTML = '<p class="muted">No consigner data for the selected filters.</p>';
@@ -572,7 +530,7 @@ function renderVehicleChart(consignerGroups) {
           text-anchor="middle" class="freq-axis-title">Number of distinct vehicles</text>
       </svg>
     </div>
-    <p class="chart-hint">Click any consigner name or bar to see the vehicles used, trip counts, cars lifted and individual trip records.</p>
+    <p class="chart-hint">Click any consigner name or bar to see the vehicles used, trip counts, cars lifted and routes.</p>
   `;
 
   host.querySelectorAll('.consigner-chart-bar').forEach(element => {
@@ -654,6 +612,7 @@ function applyFilters() {
   vehiclePage = 1;
   render();
 }
+
 function render() {
   const r = currentRows;
   const regions = group(r, 'region');
@@ -663,7 +622,17 @@ function render() {
   const routes = group(r, 'route');
   const modes = group(r, 'mode');
 
-  // Consigners KPI removed. Other KPI calculations remain unchanged.
+  // TVP Details: every record whose Route Name starts with TVP (case-insensitive).
+  // This group is independent of dashboard filters and includes all trip modes/regions.
+  const tvpCars = sum(allTvpRows, 'cars');
+  const tvpVehicles = uniqCount(allTvpRows, 'vehicle');
+  const tvpTrips = allTvpRows.length;
+  $('tvpCars').textContent = tvpCars.toLocaleString();
+  $('tvpVehicles').textContent = tvpVehicles.toLocaleString();
+  $('tvpTrips').textContent = tvpTrips.toLocaleString();
+  $('tvpAvg').textContent = tvpTrips ? (tvpCars / tvpTrips).toFixed(2) : '0';
+
+  // Overall Count: original qualifying-route calculation, unchanged.
   $('kCars').textContent = sum(r, 'cars').toLocaleString();
   $('kVehicles').textContent = uniqCount(r, 'vehicle').toLocaleString();
   $('kTrips').textContent = r.length.toLocaleString();
@@ -750,7 +719,9 @@ $('fileInput').addEventListener('change', async e => {
   try {
     $('empty').innerHTML = '<h2>Reading report…</h2><p>Please wait.</p>';
 
-    allRows = await readFile(file);
+    const parsedData = await readFile(file);
+    allRows = parsedData.qualifyingRows;
+    allTvpRows = parsedData.tvpRows;
 
     $('filename').textContent =
       `${file.name} · ${allRows.length.toLocaleString()} qualifying rows`;
@@ -784,6 +755,7 @@ $('clear').addEventListener('click', () => {
 
 $('reset').addEventListener('click', () => {
   allRows = [];
+  allTvpRows = [];
   currentRows = [];
   $('dashboard').hidden = true;
   $('empty').hidden = false;
@@ -861,7 +833,7 @@ function renderMarkdownTable(lines, parent) {
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const tbody = document.createElement('tbody');
-    const headers = splitMarkdownTableRow(lines[0]);
+  const headers = splitMarkdownTableRow(lines[0]);
   const headerRow = document.createElement('tr');
   headers.forEach(value => {
     const th = document.createElement('th');
