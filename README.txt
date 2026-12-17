@@ -1,23 +1,34 @@
-TVP INCOMING TRIP INTELLIGENCE - CHATBOT UPDATE
+TVP Incoming Trip Intelligence - Updated KPI Package
 
-Replace these four files in your existing project:
-  index.html
-  styles.css
-  app.js
-  server.js
+Files included:
+- app.js: updated calculations and dashboard logic
+- index.html: required TVP Details and Overall Count KPI layout
+- styles.css: styling for the two KPI groups and consigner search/filter controls
 
-The files retain the existing Excel parsing, dashboard filters, KPI calculations (except the already removed Consigners KPI card), charts, tabs and trip-mode/vehicle detail modals. The chatbot now has a larger UI and safely renders headings, lists and Markdown tables. The server built-in assistant now provides structured vehicle and consigner reports.
+Installation:
+1. Make a backup copy of your current project folder.
+2. Open your existing project folder in VS Code.
+3. Replace the existing app.js, index.html, and styles.css with the three files in this package.
+4. Keep your existing server.js, package.json, and all other project files unchanged.
+5. Save all files and run: node --check app.js
+6. Start the project using your usual command and upload the ERP Excel report.
 
-LOCAL RUN:
-1. Back up your current four files.
-2. Copy these four updated files into the same project root, replacing the old versions.
-3. Open PowerShell in the project folder.
-4. Run: npm.cmd install
-5. Run: npm.cmd start
-6. Open: http://localhost:3000
-7. Hard refresh with Ctrl + Shift + R, upload the Excel report again, and test a vehicle and consigner.
+TVP Details calculation:
+- Includes every parsed report row whose Route Name starts with TVP (case-insensitive).
+- Does not filter by trip mode, region, unloading, or empty-region details.
+- Cars lifted = sum of Cars.
+- Distinct vehicles = unique nonblank Vehicle No. values.
+- Incoming trip records = matching rows.
+- Average cars/trip = Cars lifted / matching records.
+- TVP Details is calculated from the full uploaded sheet and is not changed by dashboard filters.
 
-If your existing project already has node_modules installed, npm.cmd install can be skipped.
+Overall Count:
+- Retains the existing qualifying-route logic and current dashboard-filter behavior.
 
-AI:
-The existing Anthropic integration and built-in fallback remain. No API key is needed for built-in vehicle/consigner calculations. Anthropic AI remains enabled only when ANTHROPIC_API_KEY is configured in the server environment.
+Consigner chart:
+- Clicking a consigner opens only the vehicle summary.
+- Includes search by vehicle number or route and a route dropdown filter.
+- Trip-level details are not displayed.
+
+Validation:
+- app.js passed `node --check` after the changes.
