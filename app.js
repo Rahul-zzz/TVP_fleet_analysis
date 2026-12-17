@@ -1,4 +1,3 @@
-
 const $ = id => document.getElementById(id);
 
 let allRows = [], currentRows = [];
@@ -208,7 +207,6 @@ function group(rows, key) {
     records: rs
   })).sort((a, b) => b.trips - a.trips || b.cars - a.cars);
 }
-
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;',
@@ -378,104 +376,215 @@ function closeDetailModal() {
   document.body.classList.remove('modal-open');
 }
 
-function renderVehicleChart(vehicleGroups) {
+function openConsignerVehicleDetails(consignerGroup) {
+  ensureDetailModal();
+
+  const records = [...consignerGroup.records].sort((a, b) =>
+    String(a.vehicle).localeCompare(String(b.vehicle)) ||
+    String(a.route).localeCompare(String(b.route))
+  );
+
+  const vehicleGroups = group(records, 'vehicle');
+
+  const routes = [...new Set(
+    records.map(r => r.route).filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b));
+
+  $('detailTitle').textContent = consignerGroup.name;
+
+  $('detailSubtitle').textContent =
+    `${consignerGroup.vehicles.toLocaleString()} distinct vehicles used by this consigner`;
+
+  $('detailContent').innerHTML = `
+    <div class="consigner-vehicle-filters">
+      <label for="consignerVehicleSearch">Search vehicles</label>
+      <input
+        id="consignerVehicleSearch"
+        type="search"
+        placeholder="Search by vehicle number or route..."
+        autocomplete="off"
+      >
+
+      <label for="consignerRouteFilter">Filter by route</label>
+      <select id="consignerRouteFilter">
+        <option value="">All routes</option>
+        ${routes.map(route =>
+          `<option value="${esc(route)}">${esc(route)}</option>`
+        ).join('')}
+      </select>
+
+      <button
+        type="button"
+        class="btn secondary"
+        id="clearConsignerVehicleFilters"
+      >Clear</button>
+    </div>
+
+    <div id="consignerVehicleResults"></div>
+    <p id="consignerVehicleResultCount" class="muted"></p>
+  `;
+
+  const renderVehicleResults = () => {
+    const query = norm($('consignerVehicleSearch').value);
+    const selectedRoute = $('consignerRouteFilter').value;
+
+    const filtered = vehicleGroups.filter(vehicle => {
+      const vehicleRoutes = [
+        ...new Set(vehicle.records.map(r => r.route).filter(Boolean))
+      ];
+
+      const matchesSearch =
+        !query ||
+        norm(`${vehicle.name} ${vehicleRoutes.join(' ')}`).includes(query);
+
+      const matchesRoute =
+        !selectedRoute || vehicleRoutes.includes(selectedRoute);
+
+      return matchesSearch && matchesRoute;
+    });
+
+    $('consignerVehicleResults').innerHTML = table(filtered, [
+      {
+        label: 'Vehicle No.',
+        value: x => x.name
+      },
+      {
+        label: 'Trip records',
+        value: x => x.trips.toLocaleString()
+      },
+      {
+        label: 'Cars lifted',
+        value: x => x.cars.toLocaleString()
+      },
+      {
+        label: 'Routes used',
+        value: x =>
+          [...new Set(x.records.map(r => r.route).filter(Boolean))]
+            .join(' · ') || '—'
+      }
+    ]);
+
+    $('consignerVehicleResultCount').textContent =
+      `Showing ${filtered.length.toLocaleString()} of ${vehicleGroups.length.toLocaleString()} vehicles`;
+  };
+
+  $('consignerVehicleSearch').addEventListener(
+    'input',
+    renderVehicleResults
+  );
+
+  $('consignerRouteFilter').addEventListener(
+    'change',
+    renderVehicleResults
+  );
+
+  $('clearConsignerVehicleFilters').addEventListener('click', () => {
+    $('consignerVehicleSearch').value = '';
+    $('consignerRouteFilter').value = '';
+    renderVehicleResults();
+  });
+
+  renderVehicleResults();
+
+  $('detailModal').hidden = false;
+  document.body.classList.add('modal-open');
+}
+
+function renderVehicleChart(consignerGroups) {
   const host = $('vehicleChart');
   if (!host) return;
 
-  if (!vehicleGroups.length) {
-    host.innerHTML = '<p class="muted">No vehicle data for the selected filters.</p>';
+  // Keep the existing Vehicles session and KPI cards, but change this plot to:
+  // X-axis = consigner name; Y-axis = distinct vehicles used by that consigner.
+  const chartCard = host.closest('.card');
+  const heading = chartCard?.querySelector('h3');
+  const description = chartCard?.querySelector('p');
+  if (heading) heading.textContent = 'Vehicles used by each consigner';
+  if (description) description.textContent =
+    'Compare the number of distinct vehicles used by each consigner. Click a consigner to view its vehicle and trip details.';
+
+  if (!consignerGroups.length) {
+    host.innerHTML = '<p class="muted">No consigner data for the selected filters.</p>';
     return;
   }
 
-  // Group vehicles by the number of incoming trips they completed.
-  const frequency = new Map();
-
-  for (const v of vehicleGroups) {
-    if (!frequency.has(v.trips)) frequency.set(v.trips, []);
-    frequency.get(v.trips).push(v);
-  }
-
-  const distribution = [...frequency.entries()]
-    .map(([trips, vehicles]) => ({
-      trips: Number(trips),
-      vehicles,
-      count: vehicles.length
-    }))
-    .sort((a, b) => a.trips - b.trips);
-
-  const maxCount = Math.max(1, ...distribution.map(x => x.count));
-  const maxTrips = Math.max(1, ...distribution.map(x => x.trips));
-  const chartHeight = 250;
-  const chartWidth = Math.max(650, distribution.length * 76);
-  const left = 48, right = 20, top = 20, bottom = 48;
+  const items = [...consignerGroups].sort((a, b) =>
+    b.vehicles - a.vehicles || a.name.localeCompare(b.name)
+  );
+  const maxVehicles = Math.max(1, ...items.map(x => x.vehicles));
+  const tickStep = Math.max(1, Math.ceil(maxVehicles / 5));
+  const axisMax = Math.ceil(maxVehicles / tickStep) * tickStep;
+  const chartHeight = 390;
+  const chartWidth = Math.max(760, items.length * 112);
+  const left = 58, right = 24, top = 24, bottom = 132;
   const plotWidth = chartWidth - left - right;
   const plotHeight = chartHeight - top - bottom;
-  const slot = plotWidth / distribution.length;
-  const barWidth = Math.min(42, slot * 0.58);
+  const slot = plotWidth / items.length;
+  const barWidth = Math.min(54, slot * 0.58);
 
-  const grid = [0, 0.25, 0.5, 0.75, 1].map(t => {
-    const y = top + plotHeight - (t * plotHeight);
-    const val = Math.round(maxCount * t);
+  const ticks = [];
+  for (let value = 0; value <= axisMax; value += tickStep) ticks.push(value);
+  if (ticks[ticks.length - 1] !== axisMax) ticks.push(axisMax);
 
+  const grid = ticks.map(value => {
+    const y = top + plotHeight - (value / axisMax * plotHeight);
     return `
       <line x1="${left}" y1="${y}" x2="${chartWidth - right}" y2="${y}" class="freq-grid"/>
-      <text x="${left - 9}" y="${y + 4}" text-anchor="end" class="freq-axis-text">${val}</text>
+      <text x="${left - 10}" y="${y + 4}" text-anchor="end" class="freq-axis-text">${value}</text>
     `;
   }).join('');
 
-  const barsSvg = distribution.map((item, i) => {
-    const h = item.count / maxCount * plotHeight;
-    const x = left + slot * i + (slot - barWidth) / 2;
-    const y = top + plotHeight - h;
+  const barsSvg = items.map((item, index) => {
+    const value = item.vehicles;
+    const height = value / axisMax * plotHeight;
+    const x = left + slot * index + (slot - barWidth) / 2;
+    const y = top + plotHeight - height;
+    const labelX = x + barWidth / 2;
+    const labelY = top + plotHeight + 18;
 
     return `
-      <g class="frequency-bar" data-frequency-index="${i}" tabindex="0" role="button"
-         aria-label="${item.count} vehicles completed ${item.trips} trips">
-        <rect x="${x}" y="${y}" width="${barWidth}" height="${Math.max(2, h)}"
-          rx="5" class="freq-bar-rect"/>
-        <text x="${x + barWidth / 2}" y="${Math.max(12, y - 7)}"
-          text-anchor="middle" class="freq-value">${item.count}</text>
-        <text x="${x + barWidth / 2}" y="${top + plotHeight + 23}"
-          text-anchor="middle" class="freq-axis-text">${item.trips}</text>
+      <g class="frequency-bar consigner-chart-bar" data-consigner-index="${index}"
+         tabindex="0" role="button"
+         aria-label="${esc(item.name)} used ${value} distinct vehicles">
+        <rect x="${x}" y="${y}" width="${barWidth}" height="${Math.max(2, height)}"
+          rx="6" class="freq-bar-rect"/>
+        <text x="${labelX}" y="${Math.max(top + 12, y - 8)}"
+          text-anchor="middle" class="freq-value">${value}</text>
+        <text transform="translate(${labelX} ${labelY}) rotate(45)"
+          text-anchor="start" class="freq-axis-text">${esc(item.name)}</text>
       </g>
     `;
   }).join('');
 
   host.innerHTML = `
     <div class="frequency-chart-scroll">
-      <svg class="frequency-chart" viewBox="0 0 ${chartWidth} ${chartHeight}"
-           role="img" aria-label="Vehicle distribution by trip count">
+      <svg class="frequency-chart consigner-vehicle-chart"
+           style="width:${chartWidth}px;max-width:none;min-width:${chartWidth}px"
+           viewBox="0 0 ${chartWidth} ${chartHeight}"
+           role="img" aria-label="Number of distinct vehicles used by each consigner">
         ${grid}
         <line x1="${left}" y1="${top + plotHeight}" x2="${chartWidth - right}"
           y2="${top + plotHeight}" class="freq-axis-line"/>
         ${barsSvg}
-        <text x="${left + plotWidth / 2}" y="${chartHeight - 5}"
-          text-anchor="middle" class="freq-axis-title">Number of trips</text>
-        <text transform="translate(13 ${top + plotHeight / 2}) rotate(-90)"
-          text-anchor="middle" class="freq-axis-title">Number of vehicles</text>
+        <text x="${left + plotWidth / 2}" y="${chartHeight - 8}"
+          text-anchor="middle" class="freq-axis-title">Consigner name</text>
+        <text transform="translate(15 ${top + plotHeight / 2}) rotate(-90)"
+          text-anchor="middle" class="freq-axis-title">Number of distinct vehicles</text>
       </svg>
     </div>
-    <p class="chart-hint">
-      Click any bar to view the vehicle numbers that completed that exact number of trips.
-    </p>
+    <p class="chart-hint">Click any consigner name or bar to see the vehicles used, trip counts, cars lifted and individual trip records.</p>
   `;
 
-  host.querySelectorAll('.frequency-bar').forEach(el => {
+  host.querySelectorAll('.consigner-chart-bar').forEach(element => {
     const open = () => {
-      const item = distribution[Number(el.dataset.frequencyIndex)];
-      const records = item.vehicles.flatMap(v => v.records);
-
-      openDetailModal(
-        `${item.trips} trips – ${item.count} vehicles`,
-        `Vehicle numbers that completed exactly ${item.trips} qualifying incoming trips.`,
-        records
-      );
+      const selected = items[Number(element.dataset.consignerIndex)];
+      if (selected) openConsignerVehicleDetails(selected);
     };
 
-    el.addEventListener('click', open);
-    el.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
+    element.addEventListener('click', open);
+    element.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
         open();
       }
     });
@@ -545,7 +654,6 @@ function applyFilters() {
   vehiclePage = 1;
   render();
 }
-
 function render() {
   const r = currentRows;
   const regions = group(r, 'region');
@@ -585,7 +693,7 @@ function render() {
   ]);
 
   renderVehicleTable(vehicles);
-  renderVehicleChart(vehicles);
+  renderVehicleChart(consigners);
 
   $('routeTable').innerHTML = table(routes, [
     { label: 'Route Name', value: x => x.name },
@@ -753,7 +861,7 @@ function renderMarkdownTable(lines, parent) {
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const tbody = document.createElement('tbody');
-  const headers = splitMarkdownTableRow(lines[0]);
+    const headers = splitMarkdownTableRow(lines[0]);
   const headerRow = document.createElement('tr');
   headers.forEach(value => {
     const th = document.createElement('th');
