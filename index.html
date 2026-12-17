@@ -9,7 +9,7 @@
 <body>
 <header class="top"><div><div class="eyebrow">TR FINISHED VEHICLES LOGISTICS</div><h1>Incoming Trip Intelligence</h1><p>TVP / TVP Bangalore return-route analysis</p></div><div class="upload"><label for="fileInput" class="btn">Upload Excel report</label><input id="fileInput" type="file" accept=".xls,.xlsx,.xlsm,.html,.htm"></div></header>
 <main>
-<section class="rule"><b>Included rows:</b> Route Name must end with <b>TVP</b>, <b>TVP Bangalore</b>, or <b>Bangalore</b>. All dashboard metrics are calculated only from those rows. Cars retain the original Cars column value; vehicles are counted by distinct Vehicle No.</section>
+<section class="rule"><b>Included rows:</b> Route Name must end with <b>TVP</b>, <b>TVP Bangalore</b>, or <b>Bangalore</b>. Overall Count uses those qualifying rows. TVP Details separately includes every row whose Route Name starts with TVP, regardless of trip mode or region. Cars retain the original Cars column value; vehicles are counted by distinct Vehicle No.</section>
 <section id="empty" class="empty"><div class="empty-icon">↥</div><h2>Upload your Trip Summary report</h2><p>Choose the Excel report exported from your ERP. Processing happens in this browser; the file is not uploaded to a server.</p><label for="fileInput" class="btn">Choose report</label></section>
 <section id="dashboard" hidden>
 <div class="fileline"><span id="filename"></span><button id="reset" class="btn secondary">Upload another file</button></div>
@@ -22,12 +22,23 @@
 <label>Start date to<input id="fTo" type="date"></label>
 <button id="clear" class="btn secondary">Clear filters</button>
 </div>
+<div class="kpi-section">
+<h3 class="kpi-section-title">TVP Details</h3>
+<div class="kpis">
+<div class="kpi"><span>Cars lifted</span><strong id="tvpCars">0</strong></div>
+<div class="kpi"><span>Distinct vehicles</span><strong id="tvpVehicles">0</strong></div>
+<div class="kpi"><span>Incoming trip records</span><strong id="tvpTrips">0</strong></div>
+<div class="kpi"><span>Average cars / trip</span><strong id="tvpAvg">0</strong></div>
+</div>
+</div>
+<div class="kpi-section">
+<h3 class="kpi-section-title">Overall Count</h3>
 <div class="kpis">
 <div class="kpi"><span>Cars lifted</span><strong id="kCars">0</strong></div>
 <div class="kpi"><span>Distinct vehicles</span><strong id="kVehicles">0</strong></div>
 <div class="kpi"><span>Incoming trip records</span><strong id="kTrips">0</strong></div>
-
 <div class="kpi"><span>Average cars / trip</span><strong id="kAvg">0</strong></div>
+</div>
 </div>
 <nav class="tabs" id="tabs">
 <button class="active" data-tab="overview">Overview</button><button data-tab="regions">Regions</button><button data-tab="locations">Starting locations</button><button data-tab="consigners">Consigners</button><button data-tab="vehicles">Vehicles</button><button data-tab="routes">Routes</button><button data-tab="data">Included records</button><button data-tab="assistant">AI Assistant</button>
@@ -42,44 +53,7 @@
 <section id="vehicles" class="panel" hidden><div class="card"><h3>Vehicle-wise cars and trip count</h3><p class="muted">Compare the number of cars and incoming trip records for each vehicle.</p><div id="vehicleChart"></div></div><div class="card"><h3>Vehicle records</h3><p class="muted">10 vehicles are displayed per page. Use Next to view the remaining vehicles.</p><div id="vehicleTable"></div><div id="vehiclePagination" class="vehicle-pagination"></div></div></section>
 <section id="routes" class="panel" hidden><div class="card"><h3>Qualifying route analysis</h3><div id="routeTable"></div></div></section>
 <section id="data" class="panel" hidden><div class="card"><h3>Included source records</h3><p class="muted">Only rows whose Route Name ends with an approved TVP/Bangalore destination appear here.</p><div id="dataTable"></div></div></section>
-<section id="assistant" class="panel" hidden>
-  <div class="card chat-card">
-    <div class="chat-heading">
-      <div class="chat-brand">
-        <div class="chat-brand-icon">AI</div>
-        <div>
-          <h3>TVP Intelligence Assistant</h3>
-          <p class="muted">Your assistant for vehicle, consigner and incoming-trip analysis.</p>
-        </div>
-      </div>
-      <button id="chatClear" class="btn secondary" type="button">Clear conversation</button>
-    </div>
-    <div class="chat-main">
-      <div id="chatMessages" class="chat-messages" aria-live="polite">
-        <div class="chat-welcome">
-          <div class="welcome-icon">✦</div>
-          <h2>Welcome to TVP Intelligence</h2>
-          <p>Your uploaded report is ready to analyse. Ask about any vehicle, consigner, route, location or trip.</p>
-          <div class="chat-suggestions">
-            <button type="button" class="suggestion" data-question="Show the overall incoming trip summary">Trip summary</button>
-            <button type="button" class="suggestion" data-question="Show the top vehicles by number of trips">Top vehicles</button>
-            <button type="button" class="suggestion" data-question="Show the trip mode breakdown">Trip modes</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="chat-input-area">
-      <div class="chat-compose">
-        <textarea id="chatInput" rows="2" placeholder="Ask about a vehicle number, consigner, route or trip…" aria-label="Ask the TVP assistant"></textarea>
-        <button id="chatSend" class="chat-send-btn" type="button"><span>Send</span><span aria-hidden="true">➤</span></button>
-      </div>
-      <div class="chat-input-footer">
-        <span id="chatStatus" class="chat-status">Upload an Excel report to begin.</span>
-        <span>Enter to send · Shift + Enter for a new line</span>
-      </div>
-    </div>
-  </div>
-</section>
+<section id="assistant" class="panel" hidden><div class="card chat-card"><div class="chat-heading"><div><h3>TVP Excel AI Assistant</h3><p class="muted">Ask questions about consigners, cars, routes, locations, trips and vehicles in the uploaded report.</p></div><button id="chatClear" class="btn secondary" type="button">Clear chat</button></div><div id="chatMessages" class="chat-messages" aria-live="polite"><div class="chat-welcome"><strong>Welcome!</strong><p>Upload your ERP report, then ask a question. For example: “Show complete details for [Consigner Name]” or “How many cars did this consigner supply to each location?”</p></div></div><div class="chat-compose"><textarea id="chatInput" rows="2" placeholder="Ask a question about your uploaded Excel report…"></textarea><button id="chatSend" class="btn" type="button">Send</button></div><div id="chatStatus" class="chat-status">Upload an Excel report to begin.</div></div></section>
 <div class="footnote" id="status"></div>
 </section>
 </main>
